@@ -608,7 +608,7 @@ def pick_color(anchor: QWidget, initial: QColor, parent: QWidget,
             grid.addWidget(btn, row, col)
     lay.addLayout(grid)
 
-    # 「最近使用」：之前自定义过的颜色，直接点就能用，不用再进对话框
+    # 「最近使用」：真正选过的颜色，直接点就能用，不用再进对话框
     recent = colorpicker.load_custom_colors()[:colorpicker.RECENT_MAX]
     if recent:
         recent_label = QLabel("最近使用")
@@ -616,6 +616,7 @@ def pick_color(anchor: QWidget, initial: QColor, parent: QWidget,
         lay.addWidget(recent_label)
         recent_grid = QGridLayout()
         recent_grid.setSpacing(4)
+        cols = len(PALETTE[0])          # 和上面的色板同宽，不然弹窗会被撑宽、错位
         for index, color in enumerate(recent):
             btn = SwatchButton(QColor(color))
 
@@ -624,7 +625,7 @@ def pick_color(anchor: QWidget, initial: QColor, parent: QWidget,
                 menu.close()
 
             btn.clicked.connect(choose_recent)
-            recent_grid.addWidget(btn, index // 8, index % 8)
+            recent_grid.addWidget(btn, index // cols, index % cols)
         lay.addLayout(recent_grid)
 
     custom = QPushButton("自定义…")
@@ -644,10 +645,10 @@ def pick_color(anchor: QWidget, initial: QColor, parent: QWidget,
     menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
 
     if result.get("custom"):
+        # pick_color_dialog 里已经记过一次了，这里不用再 push
         color = colorpicker.pick_color_dialog(initial, parent, "选取颜色",
                                               allow_alpha=allow_alpha)
         if color is not None and color.isValid():
-            colorpicker.push_recent(color)
             return color
         return None
     picked = result.get("color")

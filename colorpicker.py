@@ -29,11 +29,6 @@ GROUP = "ui/custom_colors"
 SLOTS = 16          # QColorDialog 的自定义色块数量
 RECENT_MAX = 12     # 调色板弹窗里「最近使用」最多显示几个
 
-# 空的自定义色块 Qt 会返回纯白而不是无效值，所以空白槽位和白颜色分不开。
-# 处理办法：抓取时把纯白当成「空位」跳过（除非那正是用户选中的颜色），
-# 已经存过的也一起洗掉，避免「最近使用」里混一堆白块。
-_WHITE = "#ffffffff"
-
 _qt_translator: QTranslator | None = None
 
 
@@ -116,13 +111,16 @@ def save_custom_colors(colors: list[QColor]) -> None:
     settings.sync()
 
 
+def _hex_key(color: QColor) -> str:
+    return color.name(QColor.NameFormat.HexArgb)
+
+
 def push_recent(color: QColor) -> None:
     """把刚用过的颜色挪到最前面（去重），并保存。"""
     if not color.isValid():
         return
-    key = color.name(QColor.NameFormat.HexArgb)
-    colors = [c for c in load_custom_colors()
-              if c.name(QColor.NameFormat.HexArgb) != key]
+    key = _hex_key(color)
+    colors = [c for c in load_custom_colors() if _hex_key(c) != key]
     colors.insert(0, QColor(color))
     save_custom_colors(colors[:SLOTS])
 
@@ -131,52 +129,13 @@ def push_recent(color: QColor) -> None:
 # 取色
 # ---------------------------------------------------------------------------
 
-def _hex_key(color: QColor) -> str:
-    return color.name(QColor.NameFormat.HexArgb)
-
-
-def collect_custom_colors(dialog, chosen: QColor,
-                          previous: list[QColor]) -> list[QColor]:
-    """把这次用到的颜色合成新的自定义列表。
-
-    顺序：选中的 → 对话框里用户新加的非白色 → 之前存过的。
-    纯白会被跳过：空白槽位 Qt 返回的就是纯白，混进来会在「最近使用」
-    里显示成一排白块。
-    """
-    out: list[QColor] = []
-    seen: set[str] = set()
-
-    def add(color: QColor) -> None:
-        if not color.isValid():
-            return
-        key = _hex_key(color)
-        if key in seen:
-            return
-        seen.add(key)
-        out.append(QColor(color))
-
-    add(chosen)
-    chosen_key = _hex_key(chosen) if chosen.isValid() else ""
-    for index in range(SLOTS):
-        color = dialog.customColor(index)
-        if not color.isValid():
-            continue
-        key = _hex_key(color)
-        if key == _WHITE and key != chosen_key:
-            continue        # 空位，不是真实数据
-        add(color)
-    for color in previous:
-        if _hex_key(color) == _WHITE and _hex_key(color) != chosen_key:
-            continue        # 洗掉历史遗留的白块
-        add(color)
-    return out[:SLOTS]
-
-
 def pick_color_dialog(initial: QColor, parent=None, title: str = "选取颜色",
                       allow_alpha: bool = True) -> QColor | None:
-    """打开取色对话框，并记住自定义颜色。
+    """打开取色对话框，并记住选过的颜色。
 
     用自绘版本：有十六进制输入框，且能读写自定义色块。
+    只有点确定时选中的那个颜色会被记下 —— 对话框「自定义颜色」一行只是
+    展示最近用过的颜色，往里「添加到自定义颜色」试色不会污染记录。
     """
     _ensure_qt_translation()
 
@@ -187,12 +146,16 @@ def pick_color_dialog(initial: QColor, parent=None, title: str = "选取颜色",
     dialog.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog, True)
     dialog.setOption(QColorDialog.ColorDialogOption.ShowAlphaChannel,
                      bool(allow_alpha))
-    for index, color in enumerate(previous[:SLOTS]):
+    # 自定义色块是 Qt 的进程级全局数组，只填前 N 个的话，后面的槽位还留着
+    # 上次/别处的旧值 —— 全部写一遍，空位写白色（Qt 空位本来就是白色）。
+    for index in range(SLOTS):
+        color = previous[index] if index < len(previous) else QColor("#ffffff")
         dialog.setCustomColor(index, color)
 
     if dialog.exec() != QColorDialog.DialogCode.Accepted:
         return None
 
     chosen = dialog.currentColor()
-    save_custom_colors(collect_custom_colors(dialog, chosen, previous))
+    if chosen.isValid():
+        push_recent(chosen)
     return chosen if chosen.isValid() else None
