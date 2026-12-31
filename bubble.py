@@ -1032,13 +1032,12 @@ class BubbleItem(QGraphicsItem):
                         x = left
                         stretched = True
                 # Instagram-style rounded background bar hugging the line.
-                if self._line_bars:
+                if self._line_bars and self._fill_color.alpha() > 0:
                     bw = (avail_w if stretched else lw)
                     bar = QRectF(x - pad_x * 0.35, y,
                                  bw + pad_x * 0.7, fm.height())
                     painter.setPen(Qt.PenStyle.NoPen)
-                    painter.setBrush(self._fill_color if self._fill_color.alpha()
-                                     else QColor(0, 0, 0, 200))
+                    painter.setBrush(self._fill_color)
                     painter.drawRoundedRect(bar, 8, 8)
 
                 def draw_line(pen_color):
